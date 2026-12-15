@@ -16,6 +16,8 @@ import {
   type DownloadProgress, type InstalledApp, type InstallerFile, type ReleaseInfo
 } from './native';
 
+import { trackedDownload, nativeErrorMessage } from './download-lifecycle';
+
 type View = 'home'|'explore'|'library'|'updates'|'downloads'|'settings';
 type Preferences = { checkOnStart: boolean; compact: boolean; reducedMotion: boolean };
 const DEFAULT_PREFERENCES: Preferences = { checkOnStart: true, compact: false, reducedMotion: false };
@@ -73,6 +75,7 @@ export default function App() {
   const [toast, setToast] = useState<{ message: string; error?: boolean }|null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [libraryTab, setLibraryTab] = useState<'installed'|'saved'>('installed');
+  const activeNativeAction = useRef<string|null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { localStorage.setItem('zh-favorites', JSON.stringify(favorites)); }, [favorites]);
@@ -156,7 +159,8 @@ export default function App() {
       return;
     }
     if (!isNative) { setToast({ message: 'Use the Windows desktop build to install and manage apps.' }); return; }
-    if (busyId) return;
+    if (activeNativeAction.current) return;
+    activeNativeAction.current = app.id;
     setBusyId(app.id);
     try {
       if (downloaded[app.id]) {
@@ -165,13 +169,22 @@ export default function App() {
       } else if (installedMap.has(app.id) && !updates.some(a => a.id === app.id)) {
         await launchApp(app.id);
       } else {
-        const installer = await downloadInstaller(app.id, value => setProgress(prev => ({ ...prev, [app.id]: value })));
+        const installer = await trackedDownload<DownloadProgress, InstallerFile>(
+          emit => downloadInstaller(app.id, emit),
+          value => setProgress(prev => ({ ...prev, [app.id]: value })),
+          () => setProgress(prev => {
+            if (!(app.id in prev)) return prev;
+            const next = { ...prev };
+            delete next[app.id];
+            return next;
+          }),
+        );
         setDownloaded(prev => ({ ...prev, [app.id]: installer }));
         setToast({ message: `${installer.filename} downloaded. Select “Run installer” to continue.` });
       }
     } catch (error) {
-      setToast({ message: error instanceof Error ? error.message : 'This action failed.', error: true });
-    } finally { setBusyId(null); }
+      setToast({ message: nativeErrorMessage(error, 'This action failed.'), error: true });
+    } finally { activeNativeAction.current = null; setBusyId(null); }
   }
   async function manageApp(action: 'folder'|'uninstall', app: HubApp) {
     try {
@@ -181,7 +194,7 @@ export default function App() {
   }
 
   const getProgress = (id: string) => progress[id];
-  const appAction = (app: HubApp, className = 'btn btn-primary', icon = true) => <button type="button" disabled={!canAction(app) || busyId === app.id} className={className} onClick={() => void primaryAction(app)}>
+  const appAction = (app: HubApp, className = 'btn btn-primary', icon = true) => <button type="button" disabled={!canAction(app) || (app.kind !== 'web' && busyId !== null)} className={className} onClick={() => void primaryAction(app)}>
     {busyId === app.id ? <RefreshCw className="spin" size={16} /> : icon && (app.kind === 'web' ? <ExternalLink size={16} /> : downloaded[app.id] ? <Package size={16} /> : installedMap.has(app.id) && !updates.some(a => a.id === app.id) ? <ArrowRight size={16} /> : <Download size={16} />)}
     {actionLabel(app)}
   </button>;
@@ -206,7 +219,7 @@ export default function App() {
         <div className="product-meta"><span>{app.kind === 'web' ? 'Browser' : 'Windows'}</span><span className="separator-dot"/><span>{release ? `v${release.version.replace(/^v/i,'')}` : current?.version ? `v${current.version}` : app.kind === 'web' ? 'Online' : 'Release pending'}</span></div>
         <div className="product-actions">
           <button type="button" className="btn btn-subtle product-more" onClick={() => setSelectedId(app.id)}>View details <ChevronRight size={15} /></button>
-          <button type="button" className="btn btn-product-action" onClick={() => void primaryAction(app)} disabled={!canAction(app) || busyId === app.id} title={actionLabel(app)}>
+          <button type="button" className="btn btn-product-action" onClick={() => void primaryAction(app)} disabled={!canAction(app) || (app.kind !== 'web' && busyId !== null)} title={actionLabel(app)}>
             {busyId === app.id ? <RefreshCw size={17} className="spin"/> : app.kind === 'web' ? <ExternalLink size={17} /> : hasInstall && !pendingUpdate && !downloaded[app.id] ? <ArrowRight size={17} /> : <Download size={17} />}
           </button>
         </div>

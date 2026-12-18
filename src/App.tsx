@@ -19,13 +19,8 @@ import {
 import { trackedDownload, nativeErrorMessage } from './download-lifecycle';
 
 type View = 'home'|'explore'|'library'|'updates'|'downloads'|'settings';
-type Preferences = { checkOnStart: boolean; compact: boolean; reducedMotion: boolean };
-const DEFAULT_PREFERENCES: Preferences = { checkOnStart: true, compact: false, reducedMotion: false };
-
-function fromStorage<T>(name: string, fallback: T): T {
-  try { const raw = localStorage.getItem(name); return raw ? JSON.parse(raw) as T : fallback; }
-  catch { return fallback; }
-}
+import { readFavorites, readPreferences, writeHubStorage } from './preferences';
+import type { Preferences } from './preferences';
 
 const MAIN_NAV = [
   { id: 'home', label: 'Home', Icon: Home },
@@ -69,8 +64,8 @@ export default function App() {
   const [busyId, setBusyId] = useState<string|null>(null);
   const [progress, setProgress] = useState<Record<string, DownloadProgress>>({});
   const [downloaded, setDownloaded] = useState<Record<string, InstallerFile>>({});
-  const [favorites, setFavorites] = useState<string[]>(() => fromStorage<string[]>('zh-favorites', []));
-  const [preferences, setPreferences] = useState<Preferences>(() => fromStorage<Preferences>('zh-preferences', DEFAULT_PREFERENCES));
+  const [favorites, setFavorites] = useState<string[]>(() => readFavorites());
+  const [preferences, setPreferences] = useState<Preferences>(() => readPreferences());
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; error?: boolean }|null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -78,8 +73,8 @@ export default function App() {
   const activeNativeAction = useRef<string|null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { localStorage.setItem('zh-favorites', JSON.stringify(favorites)); }, [favorites]);
-  useEffect(() => { localStorage.setItem('zh-preferences', JSON.stringify(preferences)); }, [preferences]);
+  useEffect(() => { writeHubStorage('zh-favorites', favorites); }, [favorites]);
+  useEffect(() => { writeHubStorage('zh-preferences', preferences); }, [preferences]);
   useEffect(() => {
     document.documentElement.classList.toggle('reduce-motion', preferences.reducedMotion);
     document.documentElement.classList.toggle('compact-cards', preferences.compact);

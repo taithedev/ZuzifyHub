@@ -52,13 +52,23 @@ export async function openExternal(url: string): Promise<void> {
   else window.open(url, '_blank', 'noopener,noreferrer');
 }
 
-export function isNewer(latest: string, local: string | null) {
+// Installers can advertise a fourth Windows version component and GitHub tags
+// can start with v. Keep the full dotted version; reject ambiguous tags rather
+// than offering an untrusted or accidental downgrade.
+export function isNewer(latest: string, local: string | null): boolean {
   if (!local) return false;
-  const toParts = (v: string) => v.replace(/^v/i, '').split(/[.+-]/)[0].split('.').map(n => Number(n) || 0);
-  const a = toParts(latest), b = toParts(local);
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const diff = (a[i] || 0) - (b[i] || 0);
+  const parse = (version: string) => {
+    const match = /^v?(\d+(?:\.\d+){0,3})(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/i.exec(version.trim());
+    if (!match) return null;
+    const parts = match[1].split('.').map(Number);
+    return parts.every(Number.isSafeInteger) ? { parts, prerelease: Boolean(match[2]) } : null;
+  };
+  const a = parse(latest), b = parse(local);
+  // The hub checks only stable releases, never suggesting a preview update.
+  if (!a || !b || a.prerelease) return false;
+  for (let i = 0; i < Math.max(a.parts.length, b.parts.length); i++) {
+    const diff = (a.parts[i] || 0) - (b.parts[i] || 0);
     if (diff !== 0) return diff > 0;
   }
-  return false;
+  return b.prerelease;
 }
